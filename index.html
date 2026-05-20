@@ -2,313 +2,323 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Flappy Bird Clone</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Flappy Banana</title>
     <style>
-        * {
-            box-sizing: border-box;
+        * { box-sizing: border-box; }
+        body, html {
             margin: 0;
             padding: 0;
-        }
-        body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
             background-color: #111;
             display: flex;
             justify-content: center;
             align-items: center;
-            height: 100vh;
-            font-family: 'Courier New', Courier, monospace;
-            overflow: hidden;
-        }
-        #game-container {
-            position: relative;
-            width: 400px;
-            height: 600px;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.7);
-            overflow: hidden;
+            font-family: sans-serif;
         }
         canvas {
             display: block;
-            background-color: #4ec0ca;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            max-width: 100%;
+            max-height: 100%;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
         }
-        .ui-element {
-            position: absolute;
-            font-weight: bold;
-            color: white;
-            text-shadow: 2px 2px 0px #000;
-            user-select: none;
-            text-align: center;
-            width: 100%;
+        #asset-loader {
+            display: none;
         }
-        #score-display {
-            top: 20px;
-            font-size: 40px;
-            z-index: 10;
-        }
-        #screen-overlay {
-            top: 0;
-            left: 0;
-            height: 100%;
-            background-color: rgba(0,0,0,0.4);
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            z-index: 20;
-        }
-        h1 { font-size: 36px; margin-bottom: 10px; }
-        p { font-size: 18px; color: #ffeb3b; }
     </style>
 </head>
 <body>
 
-    <div id="game-container">
-        <canvas id="gameCanvas" width="400" height="600"></canvas>
-        <div id="score-display" class="ui-element">0</div>
-        <div id="screen-overlay" class="ui-element">
-            <h1 id="title-text">FLAPPY BIRD</h1>
-            <p id="info-text">TAP OR PRESS SPACE TO FLY</p>
-        </div>
-    </div>
+<div id="asset-loader">
+    <img id="sky1" src="sky1.png">
+    <img id="sky2" src="sky2.png">
+    <img id="sky3" src="sky3.png">
+    <img id="sky4" src="sky4.png">
+    <img id="sky5" src="sky5.png">
+    <img id="sky6" src="sky6.png">
+    
+    <img id="img-banana" src="Banana.png" onerror="this.src='banana.png'">
+    <img id="img-tube" src="Main pipe tube.png" onerror="this.src='pipe_tube.png'">
+    <img id="img-head" src="Main pipe head.png" onerror="this.src='pipe_head.png'">
+</div>
+
+<canvas id="gameCanvas" width="480" height="640"></canvas>
 
 <script>
-const canvas = document.getElementById('gameCanvas');
-const ctx = canvas.getContext('2d');
-const scoreDisplay = document.getElementById('score-display');
-const screenOverlay = document.getElementById('screen-overlay');
-const titleText = document.getElementById('title-text');
-const infoText = document.getElementById('info-text');
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
 
-// --- LOCAL IMAGES FOR KODER ---
-const birdImg = new Image();
-birdImg.src = 'bird.png';
+ctx.imageSmoothingEnabled = false;
 
-const pipeImg = new Image();
-pipeImg.src = 'pipes.png';
+const skyFrames = [
+    document.getElementById("sky1"),
+    document.getElementById("sky2"),
+    document.getElementById("sky3"),
+    document.getElementById("sky4"),
+    document.getElementById("sky5"),
+    document.getElementById("sky6")
+];
 
-const skyImg = new Image();
-skyImg.src = 'sky.png';
+const imgBanana = document.getElementById("img-banana");
+const imgTube = document.getElementById("img-tube");
+const imgHead = document.getElementById("img-head");
 
-// --- GAME CONFIGURATION ---
-const GRAVITY = 0.24;
-const FLAP_STRENGTH = -5.3;
-const PIPE_SPEED = 2.2;
-const PIPE_SPAWN_RATE = 95; 
-const GAP_SIZE = 160; // Slightly larger gap to give space for the beautifully rendered T-heads
-
-let bird = { x: 70, y: 200, width: 38, height: 38, velocity: 0 };
-let pipes = [];
-let bgX = 0;
+let gameState = "START"; 
 let score = 0;
-let gameState = 'START'; 
-let frameCount = 0;
-let lastPipeHeight = 220; 
+let highScore = 0;
 
-// --- INPUTS ---
-function handleInput(e) {
-    if (e.type === 'keydown' && e.code !== 'Space') return;
+let skyFrameIndex = 0;
+let skyTimer = 0;
+const skyFrameDelay = 12; 
+
+const banana = {
+    x: 80,
+    y: 250,
+    width: 58, 
+    height: 58,
+    gravity: 0.14,       
+    velocity: 0,
+    jumpForce: -4.0,     
     
-    if (gameState === 'START') {
-        gameState = 'PLAYING';
-        screenOverlay.style.display = 'none';
-        resetGame();
-    } else if (gameState === 'PLAYING') {
-        bird.velocity = FLAP_STRENGTH;
-    } else if (gameState === 'GAMEOVER') {
-        gameState = 'PLAYING';
-        screenOverlay.style.display = 'none';
-        resetGame();
-    }
-}
-
-window.addEventListener('keydown', handleInput);
-canvas.addEventListener('mousedown', handleInput);
-canvas.addEventListener('touchstart', (e) => { 
-    e.preventDefault(); 
-    handleInput(e); 
-}, { passive: false });
-
-function resetGame() {
-    bird.y = 200;
-    bird.velocity = 0;
-    pipes = [];
-    score = 0;
-    frameCount = 0;
-    lastPipeHeight = 220;
-    scoreDisplay.innerText = score;
-}
-
-// --- LOOP ---
-function loop() {
-    update();
-    render();
-    requestAnimationFrame(loop);
-}
-
-function update() {
-    if (gameState !== 'PLAYING') return;
-
-    frameCount++;
-    bird.velocity += GRAVITY;
-    bird.y += bird.velocity;
-
-    if (bird.y < 0) { bird.y = 0; bird.velocity = 0; }
-    if (bird.y + bird.height > canvas.height) { endGame(); }
-
-    bgX -= 0.5;
-    if (bgX <= -canvas.width) bgX = 0;
-
-    // Smooth Wave Spawning
-    if (frameCount % PIPE_SPAWN_RATE === 0) {
-        const minHeight = 80;
-        const maxHeight = canvas.height - GAP_SIZE - minHeight;
+    draw() {
+        ctx.save();
+        ctx.translate(this.x + this.width/2, this.y + this.height/2);
         
-        const maxChange = 130; 
-        let change = (Math.random() * 2 - 1) * maxChange;
-        let topPipeHeight = lastPipeHeight + change;
+        let angle = this.velocity * 0.08;
+        if (angle < -0.2) angle = -0.2; 
+        if (angle > 0.8) angle = 0.8;   
+        ctx.rotate(angle);
         
-        if (topPipeHeight < minHeight) topPipeHeight = minHeight + Math.random() * 30;
-        if (topPipeHeight > maxHeight) topPipeHeight = maxHeight - Math.random() * 30;
-        
-        lastPipeHeight = topPipeHeight;
-
-        pipes.push({
-            x: canvas.width,
-            topHeight: topPipeHeight,
-            bottomY: topPipeHeight + GAP_SIZE,
-            width: 70, // Matches full width of the T-head asset nicely
-            passed: false
-        });
-    }
-
-    for (let i = pipes.length - 1; i >= 0; i--) {
-        let p = pipes[i];
-        p.x -= PIPE_SPEED;
-
-        // --- PERFECT HITBOX MATCHING ---
-        // Generous inner boundaries optimized for your banana art layout
-        let birdHitbox = {
-            left: bird.x + 4,
-            right: bird.x + bird.width - 4,
-            top: bird.y + 4,
-            bottom: bird.y + bird.height - 4
-        };
-
-        if (birdHitbox.right > p.x && birdHitbox.left < p.x + p.width) {
-            if (birdHitbox.top < p.topHeight || birdHitbox.bottom > p.bottomY) {
+        if (imgBanana.complete && imgBanana.naturalWidth > 0) {
+            ctx.drawImage(imgBanana, -this.width/2, -this.height/2, this.width, this.height);
+        } else {
+            // Yellow placeholder block if image breaks
+            ctx.fillStyle = "#FFE135";
+            ctx.fillRect(-this.width/2, -this.height/2, this.width, this.height);
+        }
+        ctx.restore();
+    },
+    
+    update() {
+        if (gameState === "PLAYING") {
+            this.velocity += this.gravity;
+            this.y += this.velocity;
+            
+            if (this.y + this.height > canvas.height) {
+                this.y = canvas.height - this.height;
                 endGame();
             }
+            if (this.y < 0) {
+                this.y = 0;
+                this.velocity = 0;
+            }
         }
+    },
+    
+    jump() {
+        if (gameState === "PLAYING") {
+            this.velocity = this.jumpForce;
+        } else if (gameState === "START") {
+            gameState = "PLAYING";
+            this.velocity = this.jumpForce;
+        } else if (gameState === "GAMEOVER") {
+            resetGame();
+        }
+    }
+};
 
-        if (!p.passed && p.x + p.width / 2 < bird.x) {
+const pipes = [];
+const pipeSettings = {
+    width: 65,
+    gap: 230,       
+    speed: 1.1,      
+    spawnRate: 180,  
+    timer: 0
+};
+
+function spawnPipe() {
+    const minHeight = 60;
+    const maxHeight = canvas.height - pipeSettings.gap - minHeight;
+    const topHeight = Math.floor(Math.random() * (maxHeight - minHeight + 1)) + minHeight;
+    
+    pipes.push({
+        x: canvas.width,
+        topHeight: topHeight,
+        bottomY: topHeight + pipeSettings.gap,
+        passed: false
+    });
+}
+
+function updatePipes() {
+    if (gameState !== "PLAYING") return;
+    
+    pipeSettings.timer++;
+    if (pipeSettings.timer >= pipeSettings.spawnRate) {
+        spawnPipe();
+        pipeSettings.timer = 0;
+    }
+    
+    for (let i = pipes.length - 1; i >= 0; i--) {
+        let p = pipes[i];
+        p.x -= pipeSettings.speed;
+        
+        if (
+            banana.x + 14 < p.x + pipeSettings.width &&
+            banana.x + banana.width - 14 > p.x &&
+            (banana.y + 14 < p.topHeight || banana.y + banana.height - 14 > p.bottomY)
+        ) {
+            endGame();
+        }
+        
+        if (!p.passed && p.x + pipeSettings.width / 2 < banana.x) {
             p.passed = true;
             score++;
-            scoreDisplay.innerText = score;
+            if (score > highScore) highScore = score;
         }
+        
+        if (p.x + pipeSettings.width < 0) {
+            pipes.splice(i, 1);
+        }
+    }
+}
 
-        if (p.x + p.width < 0) pipes.splice(i, 1);
+function drawPipes() {
+    const headHeight = 24;
+    const headWidthOffset = 4;
+
+    pipes.forEach(p => {
+        const hasTube = imgTube.complete && imgTube.naturalWidth > 0;
+        const hasHead = imgHead.complete && imgHead.naturalWidth > 0;
+
+        if (hasTube && hasHead) {
+            // Top Pipe
+            ctx.drawImage(imgTube, p.x, 0, pipeSettings.width, p.topHeight);
+            ctx.save();
+            ctx.translate(p.x, p.topHeight - 5); 
+            ctx.scale(1, -1); 
+            ctx.drawImage(imgHead, -headWidthOffset, 0, pipeSettings.width + (headWidthOffset*2), headHeight);
+            ctx.restore();
+            
+            // Bottom Pipe
+            ctx.drawImage(imgTube, p.x, p.bottomY, pipeSettings.width, canvas.height - p.bottomY);
+            ctx.drawImage(imgHead, p.x - headWidthOffset, p.bottomY - 2, pipeSettings.width + (headWidthOffset*2), headHeight);
+        } else {
+            // Retro green block fallback if images aren't found
+            ctx.fillStyle = "#4CAF50";
+            ctx.fillRect(p.x, 0, pipeSettings.width, p.topHeight);
+            ctx.fillRect(p.x, p.bottomY, pipeSettings.width, canvas.height - p.bottomY);
+        }
+    });
+}
+
+function drawBackground() {
+    if (gameState === "PLAYING") {
+        skyTimer++;
+        if (skyTimer >= skyFrameDelay) {
+            skyFrameIndex = (skyFrameIndex + 1) % skyFrames.length; 
+            skyTimer = 0;
+        }
+    }
+
+    let currentSkyFrame = skyFrames[skyFrameIndex];
+
+    if (currentSkyFrame && currentSkyFrame.complete && currentSkyFrame.naturalWidth > 0) {
+        ctx.drawImage(currentSkyFrame, 0, 0, canvas.width, canvas.height);
+    } else {
+        ctx.fillStyle = "#87CEEB";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+}
+
+function drawUI() {
+    ctx.fillStyle = "#FFF";
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = "#000";
+    ctx.textAlign = "center";
+    
+    if (gameState === "START") {
+        ctx.font = "bold 32px sans-serif";
+        ctx.strokeText("FLAPPY BANANA", canvas.width / 2, 200);
+        ctx.fillText("FLAPPY BANANA", canvas.width / 2, 200);
+        
+        ctx.font = "20px sans-serif";
+        ctx.strokeText("Tap or Spacebar to Jump", canvas.width / 2, 300);
+        ctx.fillText("Tap or Spacebar to Jump", canvas.width / 2, 300);
+    }
+    
+    if (gameState === "PLAYING") {
+        ctx.font = "bold 40px sans-serif";
+        ctx.strokeText(score, canvas.width / 2, 80);
+        ctx.fillText(score, canvas.width / 2, 80);
+    }
+    
+    if (gameState === "GAMEOVER") {
+        ctx.font = "bold 36px sans-serif";
+        ctx.fillStyle = "#FF5722";
+        ctx.strokeText("GAME OVER", canvas.width / 2, 200);
+        ctx.fillText("GAME OVER", canvas.width / 2, 200);
+        
+        ctx.fillStyle = "#FFF";
+        ctx.font = "24px sans-serif";
+        ctx.strokeText(`Score: ${score}`, canvas.width / 2, 260);
+        ctx.fillText(`Score: ${score}`, canvas.width / 2, 260);
+        
+        ctx.strokeText(`Best: ${highScore}`, canvas.width / 2, 300);
+        ctx.fillText(`Best: ${highScore}`, canvas.width / 2, 300);
+        
+        ctx.font = "18px sans-serif";
+        ctx.strokeText("Tap or Spacebar to Retry", canvas.width / 2, 380);
+        ctx.fillText("Tap or Spacebar to Retry", canvas.width / 2, 380);
     }
 }
 
 function endGame() {
-    gameState = 'GAMEOVER';
-    titleText.innerText = "GAME OVER";
-    infoText.innerText = "TAP TO RESTART";
-    screenOverlay.style.display = 'flex';
+    gameState = "GAMEOVER";
 }
 
-function render() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.imageSmoothingEnabled = false; 
-
-    // 1. Draw Background Sky
-    ctx.drawImage(skyImg, bgX, 0, canvas.width, canvas.height);
-    ctx.drawImage(skyImg, bgX + canvas.width, 0, canvas.width, canvas.height);
-
-    // 2. Proportional T-Head Pipe Renderer
-    pipes.forEach(p => {
-        if (pipeImg.complete && pipeImg.width > 0) {
-            let imgW = pipeImg.width;
-            let imgH = pipeImg.height;
-
-            // --- ASSET SEGMENTATION ---
-            // Head section is the top portion with the wide T-rim
-            let headSrcX = 0;
-            let headSrcY = 0;
-            let headSrcW = imgW;
-            let headSrcH = imgH * 0.35; // Grabs just the T-head slice
-
-            // Shaft section is the narrow body below the T-rim
-            let shaftSrcX = imgW * 0.18; // Inset slightly to grab only the inner shaft width
-            let shaftSrcW = imgW * 0.64;
-            let shaftSrcY = headSrcH;
-            let shaftSrcH = imgH - headSrcH;
-
-            // Screen sizing properties
-            let headDisplayHeight = p.width * (headSrcH / headSrcW);
-            let shaftDisplayWidth = p.width * (shaftSrcW / headSrcW);
-            let shaftOffsetX = (p.width - shaftDisplayWidth) / 2;
-
-            // ==========================================
-            // --- TOP PIPE (FLIPPED UPSIDE DOWN) ---
-            // ==========================================
-            ctx.save();
-            // Move origin to the bottom edge of the top pipe (pointing into the gap)
-            ctx.translate(p.x + p.width / 2, p.topHeight);
-            ctx.scale(1, -1); // Flip vertically so the head is at the opening pointing down
-
-            // 1. Draw the T-Head at the opening rim
-            ctx.drawImage(
-                pipeImg,
-                headSrcX, headSrcY, headSrcW, headSrcH,
-                -p.width / 2, 0, p.width, headDisplayHeight
-            );
-
-            // 2. Stretch the narrow shaft straight up to the ceiling
-            ctx.drawImage(
-                pipeImg,
-                shaftSrcX, shaftSrcY, shaftSrcW, shaftSrcH,
-                -(p.width / 2) + shaftOffsetX, headDisplayHeight, shaftDisplayWidth, p.topHeight
-            );
-            ctx.restore();
-
-            // ==========================================
-            // --- BOTTOM PIPE (RIGHT SIDE UP) ---
-            // ==========================================
-            ctx.save();
-            // 1. Draw the T-Head sitting exactly at the bottom opening rim
-            ctx.drawImage(
-                pipeImg,
-                headSrcX, headSrcY, headSrcW, headSrcH,
-                p.x, p.bottomY, p.width, headDisplayHeight
-            );
-
-            // 2. Stretch the narrow shaft straight down to the floor
-            let remainingBottomHeight = canvas.height - (p.bottomY + headDisplayHeight);
-            ctx.drawImage(
-                pipeImg,
-                shaftSrcX, shaftSrcY, shaftSrcW, shaftSrcH,
-                p.x + shaftOffsetX, p.bottomY + headDisplayHeight, shaftDisplayWidth, remainingBottomHeight
-            );
-            ctx.restore();
-
-        } else {
-            // Fallback boxes
-            ctx.fillStyle = "#00ff00";
-            ctx.fillRect(p.x, 0, p.width, p.topHeight);
-            ctx.fillRect(p.x, p.bottomY, p.width, canvas.height - p.bottomY);
-        }
-    });
-
-    // 3. Draw Bird Character
-    ctx.save();
-    ctx.translate(bird.x + bird.width / 2, bird.y + bird.height / 2);
-    let rotation = Math.min(Math.max(bird.velocity * 0.05, -0.3), 0.6);
-    ctx.rotate(rotation);
-    ctx.drawImage(birdImg, -bird.width / 2, -bird.height / 2, bird.width, bird.height);
-    ctx.restore();
+function resetGame() {
+    banana.y = 250;
+    banana.velocity = 0;
+    pipes.length = 0;
+    score = 0;
+    pipeSettings.timer = 0;
+    gameState = "PLAYING";
+    skyFrameIndex = 0;
+    skyTimer = 0;
 }
 
-loop();
+window.addEventListener("keydown", (e) => {
+    if (e.code === "Space") {
+        e.preventDefault();
+        banana.jump();
+    }
+});
+canvas.addEventListener("touchstart", (e) => {
+    e.preventDefault();
+    banana.jump();
+}, { passive: false });
+canvas.addEventListener("mousedown", () => {
+    banana.jump();
+});
+
+function loop() {
+    drawBackground();
+    updatePipes();
+    drawPipes();
+    banana.update();
+    banana.draw();
+    drawUI();
+    
+    requestAnimationFrame(loop);
+}
+
+window.onload = () => {
+    loop();
+};
 </script>
 
 </body>
