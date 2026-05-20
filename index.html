@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flappy Bird Clone</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            background-color: #111;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-family: 'Courier New', Courier, monospace;
+            overflow: hidden;
+        }
+        #game-container {
+            position: relative;
+            width: 400px;
+            height: 600px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.7);
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            background-color: #4ec0ca;
+        }
+        .ui-element {
+            position: absolute;
+            font-weight: bold;
+            color: white;
+            text-shadow: 2px 2px 0px #000;
+            user-select: none;
+            text-align: center;
+            width: 100%;
+        }
+        #score-display {
+            top: 20px;
+            font-size: 40px;
+            z-index: 10;
+        }
+        #screen-overlay {
+            top: 0;
+            left: 0;
+            height: 100%;
+            background-color: rgba(0,0,0,0.4);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+        }
+        h1 { font-size: 36px; margin-bottom: 10px; }
+        p { font-size: 18px; color: #ffeb3b; }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="400" height="600"></canvas>
+        <div id="score-display" class="ui-element">0</div>
+        <div id="screen-overlay" class="ui-element">
+            <h1 id="title-text">FLAPPY BIRD</h1>
+            <p id="info-text">TAP OR PRESS SPACE TO FLY</p>
+        </div>
+    </div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreDisplay = document.getElementById('score-display');
+const screenOverlay = document.getElementById('screen-overlay');
+const titleText = document.getElementById('title-text');
+const infoText = document.getElementById('info-text');
+
+// --- LOCAL IMAGES FOR KODER ---
+const birdImg = new Image();
+birdImg.src = 'bird.png';
+
+const pipeImg = new Image();
+pipeImg.src = 'pipes.png';
+
+const skyImg = new Image();
+skyImg.src = 'sky.png';
+
+// --- GAME CONFIGURATION ---
+const GRAVITY = 0.24;
+const FLAP_STRENGTH = -5.3;
+const PIPE_SPEED = 2.2;
+const PIPE_SPAWN_RATE = 95; 
+const GAP_SIZE = 160; // Slightly larger gap to give space for the beautifully rendered T-heads
+
+let bird = { x: 70, y: 200, width: 38, height: 38, velocity: 0 };
+let pipes = [];
+let bgX = 0;
+let score = 0;
+let gameState = 'START'; 
+let frameCount = 0;
+let lastPipeHeight = 220; 
+
+// --- INPUTS ---
+function handleInput(e) {
+    if (e.type === 'keydown' && e.code !== 'Space') return;
+    
+    if (gameState === 'START') {
+        gameState = 'PLAYING';
+        screenOverlay.style.display = 'none';
+        resetGame();
+    } else if (gameState === 'PLAYING') {
+        bird.velocity = FLAP_STRENGTH;
+    } else if (gameState === 'GAMEOVER') {
+        gameState = 'PLAYING';
+        screenOverlay.style.display = 'none';
+        resetGame();
+    }
+}
+
+window.addEventListener('keydown', handleInput);
+canvas.addEventListener('mousedown', handleInput);
+canvas.addEventListener('touchstart', (e) => { 
+    e.preventDefault(); 
+    handleInput(e); 
+}, { passive: false });
+
+function resetGame() {
+    bird.y = 200;
+    bird.velocity = 0;
+    pipes = [];
+    score = 0;
+    frameCount = 0;
+    lastPipeHeight = 220;
+    scoreDisplay.innerText = score;
+}
+
+// --- LOOP ---
+function loop() {
+    update();
+    render();
+    requestAnimationFrame(loop);
+}
+
+function update() {
+    if (gameState !== 'PLAYING') return;
+
+    frameCount++;
+    bird.velocity += GRAVITY;
+    bird.y += bird.velocity;
+
+    if (bird.y < 0) { bird.y = 0; bird.velocity = 0; }
+    if (bird.y + bird.height > canvas.height) { endGame(); }
+
+    bgX -= 0.5;
+    if (bgX <= -canvas.width) bgX = 0;
+
+    // Smooth Wave Spawning
+    if (frameCount % PIPE_SPAWN_RATE === 0) {
+        const minHeight = 80;
+        const maxHeight = canvas.height - GAP_SIZE - minHeight;
+        
+        const maxChange = 130; 
+        let change = (Math.random() * 2 - 1) * maxChange;
+        let topPipeHeight = lastPipeHeight + change;
+        
+        if (topPipeHeight < minHeight) topPipeHeight = minHeight + Math.random() * 30;
+        if (topPipeHeight > maxHeight) topPipeHeight = maxHeight - Math.random() * 30;
+        
+        lastPipeHeight = topPipeHeight;
+
+        pipes.push({
+            x: canvas.width,
+            topHeight: topPipeHeight,
+            bottomY: topPipeHeight + GAP_SIZE,
+            width: 70, // Matches full width of the T-head asset nicely
+            passed: false
+        });
+    }
+
+    for (let i = pipes.length - 1; i >= 0; i--) {
+        let p = pipes[i];
+        p.x -= PIPE_SPEED;
+
+        // --- PERFECT HITBOX MATCHING ---
+        // Generous inner boundaries optimized for your banana art layout
+        let birdHitbox = {
+            left: bird.x + 4,
+            right: bird.x + bird.width - 4,
+            top: bird.y + 4,
+            bottom: bird.y + bird.height - 4
+        };
+
+        if (birdHitbox.right > p.x && birdHitbox.left < p.x + p.width) {
+            if (birdHitbox.top < p.topHeight || birdHitbox.bottom > p.bottomY) {
+                endGame();
+            }
+        }
+
+        if (!p.passed && p.x + p.width / 2 < bird.x) {
+            p.passed = true;
+            score++;
+            scoreDisplay.innerText = score;
+        }
+
+        if (p.x + p.width < 0) pipes.splice(i, 1);
+    }
+}
+
+function endGame() {
+    gameState = 'GAMEOVER';
+    titleText.innerText = "GAME OVER";
+    infoText.innerText = "TAP TO RESTART";
+    screenOverlay.style.display = 'flex';
+}
+
+function render() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false; 
+
+    // 1. Draw Background Sky
+    ctx.drawImage(skyImg, bgX, 0, canvas.width, canvas.height);
+    ctx.drawImage(skyImg, bgX + canvas.width, 0, canvas.width, canvas.height);
+
+    // 2. Proportional T-Head Pipe Renderer
+    pipes.forEach(p => {
+        if (pipeImg.complete && pipeImg.width > 0) {
+            let imgW = pipeImg.width;
+            let imgH = pipeImg.height;
+
+            // --- ASSET SEGMENTATION ---
+            // Head section is the top portion with the wide T-rim
+            let headSrcX = 0;
+            let headSrcY = 0;
+            let headSrcW = imgW;
+            let headSrcH = imgH * 0.35; // Grabs just the T-head slice
+
+            // Shaft section is the narrow body below the T-rim
+            let shaftSrcX = imgW * 0.18; // Inset slightly to grab only the inner shaft width
+            let shaftSrcW = imgW * 0.64;
+            let shaftSrcY = headSrcH;
+            let shaftSrcH = imgH - headSrcH;
+
+            // Screen sizing properties
+            let headDisplayHeight = p.width * (headSrcH / headSrcW);
+            let shaftDisplayWidth = p.width * (shaftSrcW / headSrcW);
+            let shaftOffsetX = (p.width - shaftDisplayWidth) / 2;
+
+            // ==========================================
+            // --- TOP PIPE (FLIPPED UPSIDE DOWN) ---
+            // ==========================================
+            ctx.save();
+            // Move origin to the bottom edge of the top pipe (pointing into the gap)
+            ctx.translate(p.x + p.width / 2, p.topHeight);
+            ctx.scale(1, -1); // Flip vertically so the head is at the opening pointing down
+
+            // 1. Draw the T-Head at the opening rim
+            ctx.drawImage(
+                pipeImg,
+                headSrcX, headSrcY, headSrcW, headSrcH,
+                -p.width / 2, 0, p.width, headDisplayHeight
+            );
+
+            // 2. Stretch the narrow shaft straight up to the ceiling
+            ctx.drawImage(
+                pipeImg,
+                shaftSrcX, shaftSrcY, shaftSrcW, shaftSrcH,
+                -(p.width / 2) + shaftOffsetX, headDisplayHeight, shaftDisplayWidth, p.topHeight
+            );
+            ctx.restore();
+
+            // ==========================================
+            // --- BOTTOM PIPE (RIGHT SIDE UP) ---
+            // ==========================================
+            ctx.save();
+            // 1. Draw the T-Head sitting exactly at the bottom opening rim
+            ctx.drawImage(
+                pipeImg,
+                headSrcX, headSrcY, headSrcW, headSrcH,
+                p.x, p.bottomY, p.width, headDisplayHeight
+            );
+
+            // 2. Stretch the narrow shaft straight down to the floor
+            let remainingBottomHeight = canvas.height - (p.bottomY + headDisplayHeight);
+            ctx.drawImage(
+                pipeImg,
+                shaftSrcX, shaftSrcY, shaftSrcW, shaftSrcH,
+                p.x + shaftOffsetX, p.bottomY + headDisplayHeight, shaftDisplayWidth, remainingBottomHeight
+            );
+            ctx.restore();
+
+        } else {
+            // Fallback boxes
+            ctx.fillStyle = "#00ff00";
+            ctx.fillRect(p.x, 0, p.width, p.topHeight);
+            ctx.fillRect(p.x, p.bottomY, p.width, canvas.height - p.bottomY);
+        }
+    });
+
+    // 3. Draw Bird Character
+    ctx.save();
+    ctx.translate(bird.x + bird.width / 2, bird.y + bird.height / 2);
+    let rotation = Math.min(Math.max(bird.velocity * 0.05, -0.3), 0.6);
+    ctx.rotate(rotation);
+    ctx.drawImage(birdImg, -bird.width / 2, -bird.height / 2, bird.width, bird.height);
+    ctx.restore();
+}
+
+loop();
+</script>
+
+</body>
+</html>
